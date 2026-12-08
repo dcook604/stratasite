@@ -19,6 +19,7 @@ const formsItems = [
   { name: 'Scooter Registration', path: '/scooter-registration' },
   { name: 'Emergency Contact', path: '/emergency-contact' },
   { name: 'Resident Information', path: '/resident-info' },
+  { name: 'EV Charging Survey', path: '/ev-survey' },
   { name: 'AC Inquiry', path: '/ac-inquiry' },
   { name: 'Storage Locker Signup', path: '/storage-locker-signup' },
   { name: 'Pet Registration', path: '/pet-registration' },

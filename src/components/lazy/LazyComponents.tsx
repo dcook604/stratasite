@@ -56,6 +56,12 @@ export const ResidentInfo = lazy(() =>
   }))
 );
 
+export const EvSurvey = lazy(() =>
+  import('@/pages/information/EvSurvey').then(module => ({
+    default: module.default
+  }))
+);
+
 export const ACInquiry = lazy(() => 
   import('@/pages/information/ACInquiry').then(module => ({
     default: module.default

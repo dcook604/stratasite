@@ -20,6 +20,7 @@ import ChangePasswordDialog from '@/components/shared/ChangePasswordDialog';
 import { exportFormData } from '@/utils/csvExport';
 import { exportFormDataAsExcel } from '@/utils/excelExport';
 import FormManagement from '@/components/admin/FormManagement';
+import EvSurveyResults from '@/components/admin/EvSurveyResults';
 import IncidentManagement from '@/components/admin/IncidentManagement';
 import {
   Sidebar,
@@ -1997,6 +1998,8 @@ const AdminDashboard = () => {
                         </div>
                       </CardContent>
                     </Card>
+
+                    <EvSurveyResults />
 
                     {/* Form Details Sections */}
                     <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

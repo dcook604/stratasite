@@ -579,3 +579,19 @@ model ResidentInfo {
 
   @@map("resident_info")
 }
+
+model EvSurveyResponse {
+  id           String   @id @default(cuid())
+  submissionId String   @unique @map("submission_id")
+
+  unitNumber   String   @map("unit_number")
+  name         String
+  email        String
+  answers      String   // JSON, keys defined in server/utils/evSurvey.js
+
+  consentAcceptedAt DateTime @map("consent_accepted_at")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@unique([unitNumber, email])
+  @@map("ev_survey_responses")
+}

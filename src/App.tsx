@@ -25,6 +25,7 @@ import {
   PetRegistration,
   EmergencyContact,
   ResidentInfo,
+  EvSurvey,
   ACInquiry,
   StorageLockerSignup,
   FormK,
@@ -109,6 +110,12 @@ const App = () => (
                 <Route path="/resident-info" element={
                   <Suspense fallback={<LazyLoadingFallback />}>
                     <ResidentInfo />
+                  </Suspense>
+                } />
+                {/* EV Charging Survey page */}
+                <Route path="/ev-survey" element={
+                  <Suspense fallback={<LazyLoadingFallback />}>
+                    <EvSurvey />
                   </Suspense>
                 } />
                 {/* AC Inquiry page */}

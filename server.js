@@ -336,6 +336,7 @@ const PUBLIC_API_ROUTES = [
   ['POST', /^\/storage-locker-application$/],
   ['POST', /^\/emergency-contact$/],
   ['POST', /^\/resident-info$/],
+  ['POST', /^\/ev-survey$/],
   ['POST', /^\/pet-registration$/],
   ['POST', /^\/form-k-submission$/],
   ['POST', /^\/incident-report$/],
@@ -2226,6 +2227,61 @@ app.put('/api/event-requests/:id', async (req, res) => {
     res.json(updatedRequest);
   } catch (error) {
     logger.error('Error updating event request', error);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// Submit an EV charging survey response
+app.post('/api/ev-survey', async (req, res) => {
+  try {
+    const { unitNumber, name, email, consent, answers, turnstileToken } = req.body || {};
+
+    if (!(await verifyTurnstile(turnstileToken))) {
+      return res.status(400).json({ error: 'Invalid CAPTCHA. Please try again.' });
+    }
+    if (consent !== true) {
+      return res.status(400).json({ error: 'You must accept the consent statement to submit this survey' });
+    }
+
+    const text = (value, max) => {
+      const trimmed = typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : '';
+      return trimmed && trimmed.length <= max ? trimmed : null;
+    };
+    const unit = text(unitNumber, 20)?.toUpperCase();
+    const respondent = text(name, 120);
+    const address = text(email, 254)?.toLowerCase();
+    if (!unit || !/^[A-Z0-9][A-Z0-9\-\/ ]*$/.test(unit)) return res.status(400).json({ error: 'Invalid unit number' });
+    if (!respondent) return res.status(400).json({ error: 'Please enter your name' });
+    if (!address || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) return res.status(400).json({ error: 'Invalid email address' });
+
+    const { cleanAnswers } = await import('./server/utils/evSurvey.js');
+    const cleaned = cleanAnswers(answers);
+    if (cleaned.error) return res.status(400).json({ error: cleaned.error });
+
+    const db = await getPrisma();
+    const submissionId = `EV-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+    await db.evSurveyResponse.create({
+      data: { submissionId, unitNumber: unit, name: respondent, email: address, answers: JSON.stringify(cleaned.answers), consentAcceptedAt: new Date() }
+    });
+
+    res.status(201).json({ success: true, submissionId });
+  } catch (error) {
+    if (error?.code === 'P2002') {
+      return res.status(409).json({ error: 'A survey for this unit and email has already been submitted.' });
+    }
+    logger.error('Error processing EV survey', error);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// Get all EV survey responses (admin only via apiGate)
+app.get('/api/ev-survey', async (req, res) => {
+  try {
+    const db = await getPrisma();
+    const rows = await db.evSurveyResponse.findMany({ orderBy: { createdAt: 'desc' } });
+    res.json(rows.map((r) => ({ ...r, answers: JSON.parse(r.answers) })));
+  } catch (error) {
+    logger.error('Error fetching EV survey responses', error);
     res.status(500).json({ error: 'Internal server error' });
   }
 });
