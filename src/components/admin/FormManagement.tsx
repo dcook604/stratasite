@@ -8,8 +8,9 @@ import { Switch } from '@/components/ui/switch';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Badge } from '@/components/ui/badge';
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { useToast } from '@/hooks/use-toast';
-import { Plus, Edit2, Trash2, Mail, Settings, Save, X, AlertCircle, CheckCircle } from 'lucide-react';
+import { Plus, Edit2, Trash2, Mail, Settings, Save, X, AlertCircle, CheckCircle, Eraser } from 'lucide-react';
 
 interface FormEmailRecipient {
   id?: string;
@@ -66,15 +67,43 @@ const FormManagement = () => {
     isPrimary: false
   });
 
+  const [clearTarget, setClearTarget] = useState<FormConfiguration | null>(null);
+  const [clearing, setClearing] = useState(false);
+
+  // The contact form is email-only, so there is nothing stored to clear
+  const hasStoredSubmissions = (formName: string) => formName !== 'contact';
+
+  const clearSubmissions = async () => {
+    if (!clearTarget) return;
+    setClearing(true);
+    try {
+      const response = await fetch(`/api/admin/form-submissions/${clearTarget.formName}`, { method: 'DELETE' });
+      if (!response.ok) throw new Error('Failed to clear submissions');
+      const { deletedCount } = await response.json();
+      toast({
+        title: "Submissions cleared",
+        description: `Deleted ${deletedCount} ${deletedCount === 1 ? 'submission' : 'submissions'} from ${clearTarget.displayName}`
+      });
+      setClearTarget(null);
+    } catch (error) {
+      console.error('Error clearing submissions:', error);
+      toast({
+        title: "Error",
+        description: "Failed to clear submissions",
+        variant: "destructive"
+      });
+    } finally {
+      setClearing(false);
+    }
+  };
+
   // Available forms from the website
   const allWebsiteForms = [
     { formName: 'scooter-registration', displayName: 'E-Scooter Registration', description: 'Registration form for e-scooter storage in the parkade', path: '/scooter-registration' },
-    { formName: 'ac-inquiry', displayName: 'AC Installation Inquiry', description: 'Inquiry form for air conditioning installation', path: '/ac-inquiry' },
     { formName: 'storage-locker-application', displayName: 'Storage Locker Application', description: 'Locker selection and signup form for residents', path: '/storage-locker-signup' },
     { formName: 'emergency-contact', displayName: 'Emergency Contact Information', description: 'Emergency contact information form for residents', path: '/emergency-contact' },
     { formName: 'resident-info', displayName: 'Resident Information', description: 'QR-code friendly resident contact and address form', path: '/resident-info' },
     { formName: 'pet-registration', displayName: 'Pet Registration', description: 'Pet registration form for residents', path: '/pet-registration' },
-    { formName: 'form-k', displayName: 'Form K - Notice of Tenant\'s Responsibilities', description: 'Strata Property Act Form K for tenant notification', path: '/form-k' },
     { formName: 'contact', displayName: 'Contact Form', description: 'General contact form for inquiries', path: '/contact' },
     { formName: 'incident-report', displayName: 'Incident Report', description: 'Report incidents occurring on the strata property', path: '/incident-report' },
   ];
@@ -330,6 +359,16 @@ const FormManagement = () => {
                       <Edit2 className="h-4 w-4 mr-2" />
                       Edit
                     </Button>
+                    {hasStoredSubmissions(config.formName) && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setClearTarget(config)}
+                      >
+                        <Eraser className="h-4 w-4 mr-2" />
+                        Clear Submissions
+                      </Button>
+                    )}
                     <Button
                       variant="outline"
                       size="sm"
@@ -862,6 +901,28 @@ const FormManagement = () => {
           </div>
         </DialogContent>
       </Dialog>
+
+      <AlertDialog open={!!clearTarget} onOpenChange={(open) => { if (!open && !clearing) setClearTarget(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Clear all {clearTarget?.displayName} submissions?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This permanently deletes every stored submission for this form, including any uploaded files.
+              This cannot be undone. The form's email settings are not affected.
+              {clearTarget?.formName === 'storage-locker-application' && ' Every storage locker will also be marked as available, including assigned ones.'}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={clearing}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={clearing}
+              onClick={(e) => { e.preventDefault(); clearSubmissions(); }}
+            >
+              {clearing ? 'Clearing...' : 'Delete all submissions'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 };

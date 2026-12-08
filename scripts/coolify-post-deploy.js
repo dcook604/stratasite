@@ -19,21 +19,6 @@ const formConfigurations = [
     ]
   },
   {
-    formName: 'ac-inquiry',
-    displayName: 'AC Installation Inquiry',
-    description: 'Inquiry form for air conditioning installation',
-    isActive: true,
-    emailConfig: {
-      subject: 'New AC Installation Inquiry - Unit {{ownerUnit}}',
-      fromName: 'Spectrum 4 AC Inquiry',
-      template: 'ac-inquiry'
-    },
-    recipients: [
-      { email: 'dcook@spectrum4.ca', name: 'David Cook', isPrimary: true, isActive: true },
-      { email: 'info@airlux.ca', name: 'Airlux Info', isPrimary: false, isActive: true }
-    ]
-  },
-  {
     formName: 'emergency-contact',
     displayName: 'Emergency Contact Information',
     description: 'Emergency contact information form for residents',
@@ -59,23 +44,6 @@ const formConfigurations = [
       subject: 'New Pet Registration - {{petName}} (Unit {{suiteNumber}})',
       fromName: 'Spectrum 4 Pet Registration',
       template: 'pet-registration'
-    },
-    recipients: [
-      { email: 'dcook@spectrum4.ca', name: 'David Cook', isPrimary: true, isActive: true },
-      { email: 'abrajlovic@ascentpm.com', name: 'Ascent PM', isPrimary: false, isActive: true },
-      { email: 'jennifer.danczak@spectrum4.ca', name: 'Jennifer Danczak', isPrimary: false, isActive: true },
-      { email: 'hercules@spectrum4.ca', name: 'Hercules', isPrimary: false, isActive: true }
-    ]
-  },
-  {
-    formName: 'form-k',
-    displayName: 'Form K - Notice of Tenant\'s Responsibilities',
-    description: 'Strata Property Act Form K for tenant notification',
-    isActive: true,
-    emailConfig: {
-      subject: 'New Form K Submission - Unit {{unitNumber}} - Notice of Tenant\'s Responsibilities',
-      fromName: 'Spectrum 4 Form K',
-      template: 'form-k'
     },
     recipients: [
       { email: 'dcook@spectrum4.ca', name: 'David Cook', isPrimary: true, isActive: true },

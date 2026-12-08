@@ -1,5 +1,7 @@
 import React from 'react';
-import { Download } from 'lucide-react';
+import { Download, Eraser } from 'lucide-react';
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog';
+import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { EV_SURVEY_QUESTIONS, optionsFor, type Answers } from '../../../server/utils/evSurvey.js';
@@ -39,6 +41,16 @@ const downloadCsv = (rows: Response[]) => {
 const EvSurveyResults = () => {
   const [rows, setRows] = React.useState<Response[]>([]);
   const [error, setError] = React.useState(false);
+  const { toast } = useToast();
+
+  const clearResponses = async () => {
+    const response = await fetch('/api/admin/form-submissions/ev-survey', { method: 'DELETE' }).catch(() => null);
+    if (!response?.ok) {
+      return toast({ title: 'Error', description: 'Failed to clear responses', variant: 'destructive' });
+    }
+    setRows([]);
+    toast({ title: 'Responses cleared' });
+  };
 
   React.useEffect(() => {
     fetch('/api/ev-survey')
@@ -59,10 +71,32 @@ const EvSurveyResults = () => {
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        <Button variant="outline" onClick={() => downloadCsv(rows)} disabled={!rows.length}>
-          <Download className="w-4 h-4 mr-2" />
-          Export CSV
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" onClick={() => downloadCsv(rows)} disabled={!rows.length}>
+            <Download className="w-4 h-4 mr-2" />
+            Export CSV
+          </Button>
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <Button variant="outline" disabled={!rows.length}>
+                <Eraser className="w-4 h-4 mr-2" />
+                Clear Responses
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Clear all EV survey responses?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  This permanently deletes all {rows.length} responses. This cannot be undone, so export the CSV first if you need a copy.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                <AlertDialogAction onClick={clearResponses}>Delete all responses</AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        </div>
         {rows.length > 0 && (
           <details>
             <summary className="cursor-pointer font-medium">Summary of answers</summary>

@@ -26,10 +26,7 @@ import {
   EmergencyContact,
   ResidentInfo,
   EvSurvey,
-  ACInquiry,
   StorageLockerSignup,
-  FormK,
-  TenantSignature,
   Documents,
   WelcomePackage,
   IncidentReport,
@@ -118,12 +115,6 @@ const App = () => (
                     <EvSurvey />
                   </Suspense>
                 } />
-                {/* AC Inquiry page */}
-                <Route path="/ac-inquiry" element={
-                  <Suspense fallback={<LazyLoadingFallback />}>
-                    <ACInquiry />
-                  </Suspense>
-                } />
                 {/* Storage Locker Signup */}
                 <Route path="/storage-locker-signup" element={
                   <Suspense fallback={<LazyLoadingFallback />}>
@@ -134,18 +125,6 @@ const App = () => (
                 <Route path="/pet-registration" element={
                   <Suspense fallback={<LazyLoadingFallback />}>
                     <PetRegistration />
-                  </Suspense>
-                } />
-                {/* Form K page */}
-                <Route path="/form-k" element={
-                  <Suspense fallback={<LazyLoadingFallback />}>
-                    <FormK />
-                  </Suspense>
-                } />
-                {/* Tenant signature page */}
-                <Route path="/tenant-signature/:submissionId/:token" element={
-                  <Suspense fallback={<LazyLoadingFallback />}>
-                    <TenantSignature />
                   </Suspense>
                 } />
                 {/* Incident Report page */}

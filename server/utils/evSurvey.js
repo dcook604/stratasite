@@ -45,11 +45,11 @@ export const EV_SURVEY_SECTIONS = [
   },
   {
     title: 'Costs and funding',
-    intro: 'Costs are not yet known. These ranges only help us understand what is affordable, and rebates may reduce the cost.',
+    intro: 'Typical BC costs before rebates: wiring a whole building as "EV ready" has averaged about $1,400 per stall, and a charger is about $1,500–$2,000. Adding stalls a few at a time has averaged about $3,000 per stall for wiring, plus the charger. Rebates may cover part of this while funding lasts. These are not quotes for Spectrum 4, and our costs could be higher or lower.',
     questions: [
       { id: 'whoPays', type: 'one', label: "Who should pay to upgrade the building's electrical system and wiring?", options: ['All owners', 'Only owners who use charging', 'A mix: all owners pay for shared wiring, users pay for chargers', 'Not sure'] },
-      { id: 'maxWiring', type: 'one', label: 'The most you would pay, one time, for building wiring that serves your stall', options: ['$0', 'Up to $500', '$501–$1,500', '$1,501–$3,000', 'Over $3,000'] },
-      { id: 'maxCharger', type: 'one', label: 'The most you would pay, one time, for your own charger and its installation', options: ['$0', 'Up to $1,000', '$1,001–$2,500', '$2,501–$5,000', 'Over $5,000', 'Not applicable'] },
+      { id: 'maxWiring', type: 'one', label: 'The most you would pay, one time, for building wiring that serves your stall', options: ['$0', 'Up to $1,000', '$1,001–$2,000', '$2,001–$3,500', 'Over $3,500', 'Not sure'] },
+      { id: 'maxCharger', type: 'one', label: 'The most you would pay, one time, for your own charger and its installation', options: ['$0', 'Up to $1,500', '$1,501–$2,000', '$2,001–$3,000', 'Over $3,000', 'Not applicable'] },
       { id: 'fundingMethods', type: 'many', exclusive: 'None', label: 'If all owners share the cost, which funding would you support?', options: ['Contingency reserve fund', 'Special levy', 'Higher strata fees over several years', 'Financing repaid by users', 'None'] },
       { id: 'payElectricity', type: 'one', label: 'Would you pay for the electricity you use, plus a reasonable administration fee?', options: ['Yes, billed by usage', 'Yes, as a flat monthly fee', 'No', 'Not applicable'] },
     ],
@@ -83,10 +83,10 @@ export function cleanAnswers(input) {
     const value = input[q.id];
     const empty = value === undefined || value === null || value === '' || (Array.isArray(value) && value.length === 0);
     if (empty) {
-      if (q.required) return { error: `Please answer: ${q.label}` };
+      if (q.required) return { error: `Please answer: ${q.label}`, field: q.id };
       continue;
     }
-    const invalid = { error: `Invalid answer for: ${q.label}` };
+    const invalid = { error: `Invalid answer for: ${q.label}`, field: q.id };
     if (q.type === 'text') {
       if (typeof value !== 'string' || value.trim().length > q.maxLength) return invalid;
       if (value.trim()) answers[q.id] = value.trim();

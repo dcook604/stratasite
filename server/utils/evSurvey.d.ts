@@ -14,4 +14,4 @@ export const EV_SURVEY_SECTIONS: { title: string; intro?: string; questions: Que
 export const EV_SURVEY_QUESTIONS: Question[];
 export function isVisible(question: Question, answers: Answers): boolean;
 export function optionsFor(question: Question, answers: Answers): string[];
-export function cleanAnswers(input: unknown): { answers?: Answers; error?: string };
+export function cleanAnswers(input: unknown): { answers?: Answers; error?: string; field?: string };

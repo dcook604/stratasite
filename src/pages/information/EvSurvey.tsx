@@ -43,7 +43,7 @@ const QuestionField = ({ question: q, answers, onChange }: { question: Question;
   };
 
   return (
-    <fieldset className="space-y-2">
+    <fieldset id={q.id} className="space-y-2 min-w-0">
       <legend className="text-base font-medium mb-2">
         {title}
         {q.type === 'many' && <span className="font-normal text-on-surface-variant"> (select all that apply)</span>}
@@ -81,16 +81,21 @@ const EvSurvey = () => {
   const [captchaKey, setCaptchaKey] = React.useState(0);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
 
-  const fail = (description: string) => toast({ title: 'Please check your survey', description, variant: 'destructive' });
+  // The form is long on a phone, so take the person to whatever needs fixing
+  const fail = (description: string, fieldId?: string) => {
+    if (fieldId) document.getElementById(fieldId)?.scrollIntoView({ block: 'center' });
+    toast({ title: 'Please check your survey', description, variant: 'destructive' });
+  };
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!contact.unitNumber.trim() || !contact.name.trim()) return fail('Enter your unit number and name');
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact.email.trim())) return fail('Enter a valid email address');
+    if (!contact.unitNumber.trim()) return fail('Enter your unit number', 'unitNumber');
+    if (!contact.name.trim()) return fail('Enter your name', 'name');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact.email.trim())) return fail('Enter a valid email address', 'email');
     // Drops answers to questions that are now hidden, and checks required ones
     const cleaned = cleanAnswers(answers);
-    if (cleaned.error) return fail(cleaned.error);
-    if (!consent) return fail('Tick the consent box to submit');
+    if (cleaned.error) return fail(cleaned.error, cleaned.field);
+    if (!consent) return fail('Tick the consent box to submit', 'consent');
     if (!turnstileToken) return fail('Complete the CAPTCHA verification');
 
     setIsSubmitting(true);
@@ -134,9 +139,9 @@ const EvSurvey = () => {
       <Navbar />
       <div id="main-content" className="page-content" tabIndex={-1}>
         <PageHeader title="EV Charging Survey" description="Spectrum 4 – Strata Corporation BCS2611" />
-        <div className="form-page-container max-w-2xl">
+        <div className="form-page-container max-w-2xl max-sm:px-3 max-sm:py-6">
           <Card>
-            <CardContent className="pt-6">
+            <CardContent className="pt-6 max-sm:px-4">
               <div className="space-y-3 mb-8">
                 <p>We are planning for electric vehicle (EV) charging in our building and need to know what you want and what you would pay for. Please answer even if you don't drive an EV and never plan to.</p>
                 <p>The survey takes about 5 minutes. Please complete one per strata lot. Answering does not commit you to anything or to any payment.</p>
@@ -175,6 +180,8 @@ const EvSurvey = () => {
 
                 <div className="flex justify-center">
                   <TurnstileCaptcha key={captchaKey} onSuccess={setTurnstileToken}
+                    // The standard widget is 300px wide, too wide for the smallest phones
+                    options={{ size: window.innerWidth < 360 ? 'compact' : 'flexible' }}
                     onError={() => setTurnstileToken(null)} onExpire={() => setTurnstileToken(null)} />
                 </div>
 

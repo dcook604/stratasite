@@ -332,17 +332,13 @@ const PUBLIC_API_ROUTES = [
   // Public form submissions (each verifies a Cloudflare Turnstile token)
   ['POST', /^\/event-requests$/],
   ['POST', /^\/scooter-registration$/],
-  ['POST', /^\/ac-inquiry$/],
   ['POST', /^\/storage-locker-application$/],
   ['POST', /^\/emergency-contact$/],
   ['POST', /^\/resident-info$/],
   ['POST', /^\/ev-survey$/],
   ['POST', /^\/pet-registration$/],
-  ['POST', /^\/form-k-submission$/],
   ['POST', /^\/incident-report$/],
   // Token/email-gated public lookups
-  ['GET',  /^\/tenant-signature\//],
-  ['POST', /^\/tenant-signature\//],
   ['GET',  /^\/incident-status\//],
   ['GET',  /^\/health$/],
   // Public read-only content for the resident site
@@ -1365,37 +1361,6 @@ const sendScooterRegistrationEmail = async (registrationData) => {
   }
 };
 
-// Function to send AC inquiry email (now using dynamic service)
-const sendACInquiryEmail = async (inquiryData) => {
-  const { sendDynamicFormEmail, sendFormEmailFallback } = await import('./server/utils/dynamicEmailService.js');
-  
-  try {
-    // Try dynamic email service first
-    const result = await sendDynamicFormEmail('ac-inquiry', inquiryData);
-    
-    if (result.success) {
-      logger.info('AC inquiry email sent successfully via dynamic service', { 
-        inquiryId: inquiryData.inquiryId, 
-        recipients: result.recipients 
-      });
-      return true;
-    } else {
-      // Fallback to original method if dynamic service fails
-      logger.warn('Dynamic email service failed, using fallback', { error: result.error });
-      return await sendFormEmailFallback('ac-inquiry', inquiryData);
-    }
-  } catch (error) {
-    logger.error('Failed to send AC inquiry email', error);
-    // Try fallback as last resort
-    try {
-      return await sendFormEmailFallback('ac-inquiry', inquiryData);
-    } catch (fallbackError) {
-      logger.error('Fallback email sending also failed', fallbackError);
-      throw error;
-    }
-  }
-};
-
 // Function to send emergency contact email (now using dynamic service)
 const sendEmergencyContactEmail = async (emergencyData) => {
   const { sendDynamicFormEmail, sendFormEmailFallback } = await import('./server/utils/dynamicEmailService.js');
@@ -1689,99 +1654,6 @@ app.delete('/api/scooter-registrations/:id', async (req, res) => {
     res.json({ success: true });
   } catch (error) {
     logger.error('Error deleting scooter registration', error);
-    res.status(500).json({ error: 'Internal server error' });
-  }
-});
-
-// --- AC Inquiry API Routes ---
-// Submit a new AC inquiry
-app.post('/api/ac-inquiry', async (req, res) => {
-  try {
-    const db = await getPrisma();
-    const {
-      ownerName, ownerUnit, ownerPhone, email, isMultiZone, bestContactMethod,
-      installationTiming, notes, consentGiven, turnstileToken
-    } = req.body;
-
-    // Verify Turnstile CAPTCHA
-    const isTurnstileValid = await verifyTurnstile(turnstileToken);
-    if (!isTurnstileValid) {
-      return res.status(400).json({ error: 'Invalid CAPTCHA. Please try again.' });
-    }
-
-    // Basic validation
-    if (!ownerName || !ownerUnit || !ownerPhone || !email || !bestContactMethod || !installationTiming || !consentGiven) {
-      return res.status(400).json({ error: 'Missing required fields' });
-    }
-
-    // Email validation
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(email)) {
-      return res.status(400).json({ error: 'Invalid email address' });
-    }
-
-    // Phone validation
-    const phoneRegex = /^[\+]?[1-9][\d]{0,15}$/;
-    if (!phoneRegex.test(ownerPhone.replace(/[\s\-\(\)]/g, ''))) {
-      return res.status(400).json({ error: 'Invalid phone number' });
-    }
-
-    // Contact method validation
-    if (!['EMAIL', 'TELEPHONE'].includes(bestContactMethod)) {
-      return res.status(400).json({ error: 'Invalid contact method' });
-    }
-
-    // Consent validation
-    if (!consentGiven || consentGiven !== true) {
-      return res.status(400).json({ error: 'You must consent to receiving information from Airlux' });
-    }
-
-    // Generate inquiry ID
-    const inquiryId = `AC-${Date.now()}`;
-
-    // Save to database
-    const acInquiry = await db.aCInquiry.create({
-      data: {
-        inquiryId,
-        ownerName,
-        ownerUnit,
-        ownerPhone,
-        email,
-        isMultiZone: isMultiZone || false,
-        bestContactMethod,
-        installationTiming,
-        notes: notes || null,
-        consentGiven
-      }
-    });
-
-    // Send email notification
-    try {
-      await sendACInquiryEmail({
-        inquiryId,
-        ownerName,
-        ownerUnit,
-        ownerPhone,
-        email,
-        isMultiZone: isMultiZone || false,
-        bestContactMethod,
-        installationTiming,
-        notes: notes || null,
-        consentGiven
-      });
-    } catch (emailError) {
-      logger.error('Failed to send AC inquiry email notification', emailError);
-    }
-
-    // Send success response
-    res.status(201).json({
-      success: true,
-      message: 'AC inquiry submitted successfully',
-      inquiryId
-    });
-
-  } catch (error) {
-    logger.error('Error processing AC inquiry', error);
     res.status(500).json({ error: 'Internal server error' });
   }
 });
@@ -2802,232 +2674,6 @@ app.get('/api/ac-inquiries', async (req, res) => {
   }
 });
 
-// Submit Form K - Notice of Tenant's Responsibilities
-app.post('/api/form-k-submission', async (req, res) => {
-  try {
-    const {
-      strataPlan, address, unitNumber, strataLotNumber, lockerNumber, parkingStallNumbers,
-      tenant1Name, tenant1HomePhone, tenant1OfficePhone, tenant1CellPhone, tenant1Email,
-      tenant2Name, tenant2HomePhone, tenant2OfficePhone, tenant2CellPhone, tenant2Email,
-      tenancyCommencingDay, tenancyCommencingDate, tenancyCommencingYear,
-      landlordName, landlordAddress, landlordSignatureName, landlordSignatureDate,
-      tenantSigningMethod, tenant1SignatureName, tenant1SignatureDate,
-      tenant2SignatureName, tenant2SignatureDate,
-      ownerMailingAddress, ownerHomePhone, ownerWorkPhone, ownerFax, ownerCellular, ownerEmail,
-      submissionDate, captchaToken,
-      requiresTenantSignatures, landlordSignatureCompleted, tenant1SignatureCompleted, tenant2SignatureCompleted
-    } = req.body;
-
-    // Verify Turnstile CAPTCHA
-    const isTurnstileValid = await verifyTurnstile(captchaToken);
-    if (!isTurnstileValid) {
-      return res.status(400).json({ error: 'Invalid CAPTCHA. Please try again.' });
-    }
-
-    // Validate required fields
-    if (!strataPlan || !address || !unitNumber || !strataLotNumber || !tenant1Name || 
-        !tenancyCommencingDay || !tenancyCommencingDate || !tenancyCommencingYear ||
-        !landlordName || !landlordAddress || !ownerMailingAddress || !submissionDate) {
-      return res.status(400).json({ error: 'Required fields are missing' });
-    }
-
-    // Validate landlord signature
-    if (!landlordSignatureName) {
-      return res.status(400).json({ error: 'Landlord signature is required' });
-    }
-
-    // Validate tenant signatures based on method
-    if (tenantSigningMethod === 'present' && !tenant1SignatureName) {
-      return res.status(400).json({ error: 'Tenant signature is required when tenants are present' });
-    }
-
-    if (tenantSigningMethod === 'email' && !tenant1Email) {
-      return res.status(400).json({ error: 'Tenant email is required for email signature method' });
-    }
-
-    // Generate signature tokens for email method
-    let tenant1Token = null;
-    let tenant2Token = null;
-    let tenant1Expiry = null;
-    let tenant2Expiry = null;
-
-    if (tenantSigningMethod === 'email') {
-      tenant1Token = crypto.randomBytes(32).toString('hex');
-      tenant1Expiry = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000); // 7 days
-      
-      if (tenant2Name && tenant2Email) {
-        tenant2Token = crypto.randomBytes(32).toString('hex');
-        tenant2Expiry = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000); // 7 days
-      }
-    }
-
-    // Create Form K submission record
-    const db = await getPrisma();
-    const formKSubmission = await db.formKSubmission.create({
-      data: {
-        strataPlan,
-        address,
-        unitNumber,
-        strataLotNumber,
-        lockerNumber: lockerNumber || null,
-        parkingStallNumbers: parkingStallNumbers || null,
-        tenant1Name,
-        tenant1HomePhone: tenant1HomePhone || null,
-        tenant1OfficePhone: tenant1OfficePhone || null,
-        tenant1CellPhone: tenant1CellPhone || null,
-        tenant1Email: tenant1Email || null,
-        tenant2Name: tenant2Name || null,
-        tenant2HomePhone: tenant2HomePhone || null,
-        tenant2OfficePhone: tenant2OfficePhone || null,
-        tenant2CellPhone: tenant2CellPhone || null,
-        tenant2Email: tenant2Email || null,
-        tenancyCommencingDay,
-        tenancyCommencingDate,
-        tenancyCommencingYear,
-        landlordName,
-        landlordAddress,
-        landlordSignatureName,
-        landlordSignatureDate,
-        tenantSigningMethod,
-        tenant1SignatureName: tenant1SignatureName || null,
-        tenant1SignatureDate: tenant1SignatureDate || null,
-        tenant2SignatureName: tenant2SignatureName || null,
-        tenant2SignatureDate: tenant2SignatureDate || null,
-        landlordSignatureCompleted: true,
-        tenant1SignatureCompleted: tenantSigningMethod === 'present' && !!tenant1SignatureName,
-        tenant2SignatureCompleted: tenantSigningMethod === 'present' && !!tenant2SignatureName,
-        requiresTenantSignatures: tenantSigningMethod === 'email',
-        tenant1SignatureToken: tenant1Token,
-        tenant2SignatureToken: tenant2Token,
-        tenant1TokenExpiry: tenant1Expiry,
-        tenant2TokenExpiry: tenant2Expiry,
-        ownerMailingAddress,
-        ownerHomePhone: ownerHomePhone || null,
-        ownerWorkPhone: ownerWorkPhone || null,
-        ownerFax: ownerFax || null,
-        ownerCellular: ownerCellular || null,
-        ownerEmail: ownerEmail || null,
-        submissionDate,
-        isSubmitted: true
-      }
-    });
-
-    logger.info('Form K submission created', { 
-      id: formKSubmission.id,
-      unitNumber,
-      tenant1Name,
-      strataPlan
-    });
-
-    // Only send admin notification if form is complete (all signatures collected)
-    const isFormComplete = landlordSignatureCompleted && 
-                          tenant1SignatureCompleted && 
-                          (!tenant2Name || tenant2SignatureCompleted);
-
-    if (isFormComplete) {
-      try {
-        const emailData = {
-          ...formKSubmission,
-          submissionId: formKSubmission.id,
-          formStatus: 'COMPLETE'
-        };
-
-        const { sendDynamicFormEmail } = await import('./server/utils/dynamicEmailService.js');
-        const emailResult = await sendDynamicFormEmail('form-k', emailData);
-
-        if (emailResult?.success) {
-          // Update email sent status
-          await db.formKSubmission.update({
-            where: { id: formKSubmission.id },
-            data: { emailSent: true }
-          });
-
-          logger.info('Form K completion notification email sent', {
-            submissionId: formKSubmission.id,
-            unitNumber,
-            tenant1Name,
-            allSignaturesComplete: true,
-            pdfAttached: emailResult.pdfAttached
-          });
-        } else {
-          logger.warn('Form K completion notification email returned unsuccessful', {
-            submissionId: formKSubmission.id,
-            unitNumber,
-            error: emailResult?.error || 'unknown'
-          });
-        }
-      } catch (emailError) {
-        logger.error('Failed to send Form K completion notification email', emailError);
-        // Continue with success response even if email fails
-      }
-    } else {
-      logger.info('Form K submitted but pending tenant signatures', { 
-        submissionId: formKSubmission.id,
-        unitNumber,
-        tenant1Name,
-        requiresTenantSignatures: tenantSigningMethod === 'email'
-      });
-    }
-
-    // Send tenant signature request emails if needed
-    if (tenantSigningMethod === 'email') {
-      try {
-        const { sendTenantSignatureRequest } = await import('./server/utils/tenantSignatureService.js');
-        
-        // Send to primary tenant
-        if (tenant1Email && tenant1Token) {
-          await sendTenantSignatureRequest({
-            tenantName: tenant1Name,
-            tenantEmail: tenant1Email,
-            submissionId: formKSubmission.id,
-            signatureToken: tenant1Token,
-            unitNumber,
-            landlordName,
-            tenantType: 'primary'
-          });
-          
-          logger.info('Tenant 1 signature request sent', { 
-            submissionId: formKSubmission.id,
-            tenantEmail: tenant1Email 
-          });
-        }
-        
-        // Send to second tenant if applicable
-        if (tenant2Name && tenant2Email && tenant2Token) {
-          await sendTenantSignatureRequest({
-            tenantName: tenant2Name,
-            tenantEmail: tenant2Email,
-            submissionId: formKSubmission.id,
-            signatureToken: tenant2Token,
-            unitNumber,
-            landlordName,
-            tenantType: 'secondary'
-          });
-          
-          logger.info('Tenant 2 signature request sent', { 
-            submissionId: formKSubmission.id,
-            tenantEmail: tenant2Email 
-          });
-        }
-      } catch (tenantEmailError) {
-        logger.error('Failed to send tenant signature request emails', tenantEmailError);
-        // Continue with success response even if tenant emails fail
-      }
-    }
-
-    // Send success response
-    res.status(201).json({
-      success: true,
-      message: 'Form K submitted successfully',
-      submissionId: formKSubmission.id
-    });
-
-  } catch (error) {
-    logger.error('Error processing Form K submission', error);
-    res.status(500).json({ error: 'Internal server error' });
-  }
-});
-
 // Get all Form K submissions (admin only)
 app.get('/api/form-k-submissions', async (req, res) => {
   try {
@@ -3068,194 +2714,6 @@ app.get('/api/form-k-submissions/:id', async (req, res) => {
     res.json(formKSubmission);
   } catch (error) {
     logger.error('Error fetching Form K submission', error);
-    res.status(500).json({ error: 'Internal server error' });
-  }
-});
-
-// Get tenant signature form data
-app.get('/api/tenant-signature/:submissionId/:token', async (req, res) => {
-  try {
-    const { submissionId, token } = req.params;
-
-    // Find the submission with the matching token
-    const db = await getPrisma();
-    const submission = await db.formKSubmission.findFirst({
-      where: {
-        id: submissionId,
-        OR: [
-          { tenant1SignatureToken: token },
-          { tenant2SignatureToken: token }
-        ]
-      }
-    });
-
-    if (!submission) {
-      return res.status(404).json({ error: 'Invalid signature link or form not found' });
-    }
-
-    // Check if token has expired
-    const now = new Date();
-    const isTenant1 = submission.tenant1SignatureToken === token;
-    const isTenant2 = submission.tenant2SignatureToken === token;
-    
-    const tokenExpiry = isTenant1 ? submission.tenant1TokenExpiry : submission.tenant2TokenExpiry;
-    
-    if (!tokenExpiry || now > tokenExpiry) {
-      return res.status(404).json({ error: 'Signature link has expired' });
-    }
-
-    // Check if already signed
-    if ((isTenant1 && submission.tenant1SignatureCompleted) || 
-        (isTenant2 && submission.tenant2SignatureCompleted)) {
-      return res.status(410).json({ error: 'Form has already been signed' });
-    }
-
-    // Return submission data and tenant info
-    const tenantInfo = {
-      name: isTenant1 ? submission.tenant1Name : submission.tenant2Name,
-      email: isTenant1 ? submission.tenant1Email : submission.tenant2Email,
-      type: isTenant1 ? 'primary' : 'secondary'
-    };
-
-    res.json({
-      submission: {
-        id: submission.id,
-        strataPlan: submission.strataPlan,
-        address: submission.address,
-        unitNumber: submission.unitNumber,
-        landlordName: submission.landlordName,
-        tenancyCommencingDay: submission.tenancyCommencingDay,
-        tenancyCommencingDate: submission.tenancyCommencingDate,
-        tenancyCommencingYear: submission.tenancyCommencingYear
-      },
-      tenantInfo
-    });
-
-  } catch (error) {
-    logger.error('Error fetching tenant signature data', error);
-    res.status(500).json({ error: 'Internal server error' });
-  }
-});
-
-// Submit tenant signature
-app.post('/api/tenant-signature/:submissionId/:token', async (req, res) => {
-  try {
-    const { submissionId, token } = req.params;
-    const { signatureName, signatureDate, acknowledgment } = req.body;
-
-    // Validate required fields
-    if (!signatureName || !signatureDate || !acknowledgment) {
-      return res.status(400).json({ error: 'All signature fields are required' });
-    }
-
-    // Find the submission with the matching token
-    const db = await getPrisma();
-    const submission = await db.formKSubmission.findFirst({
-      where: {
-        id: submissionId,
-        OR: [
-          { tenant1SignatureToken: token },
-          { tenant2SignatureToken: token }
-        ]
-      }
-    });
-
-    if (!submission) {
-      return res.status(404).json({ error: 'Invalid signature link or form not found' });
-    }
-
-    // Check if token has expired
-    const now = new Date();
-    const isTenant1 = submission.tenant1SignatureToken === token;
-    const isTenant2 = submission.tenant2SignatureToken === token;
-    
-    const tokenExpiry = isTenant1 ? submission.tenant1TokenExpiry : submission.tenant2TokenExpiry;
-    
-    if (!tokenExpiry || now > tokenExpiry) {
-      return res.status(404).json({ error: 'Signature link has expired' });
-    }
-
-    // Check if already signed
-    if ((isTenant1 && submission.tenant1SignatureCompleted) || 
-        (isTenant2 && submission.tenant2SignatureCompleted)) {
-      return res.status(410).json({ error: 'Form has already been signed' });
-    }
-
-    // Update the appropriate tenant signature
-    const updateData = {};
-    if (isTenant1) {
-      updateData.tenant1SignatureName = signatureName;
-      updateData.tenant1SignatureDate = signatureDate;
-      updateData.tenant1SignatureCompleted = true;
-      updateData.tenant1SignatureToken = null; // Invalidate token after use
-      updateData.tenant1TokenExpiry = null;
-    } else {
-      updateData.tenant2SignatureName = signatureName;
-      updateData.tenant2SignatureDate = signatureDate;
-      updateData.tenant2SignatureCompleted = true;
-      updateData.tenant2SignatureToken = null; // Invalidate token after use
-      updateData.tenant2TokenExpiry = null;
-    }
-
-    const updatedSubmission = await db.formKSubmission.update({
-      where: { id: submissionId },
-      data: updateData
-    });
-
-    logger.info('Tenant signature completed', {
-      submissionId,
-      tenantType: isTenant1 ? 'primary' : 'secondary',
-      tenantName: signatureName
-    });
-
-    // Check if form is now complete and send completion notification
-    const isNowComplete = updatedSubmission.landlordSignatureCompleted && 
-                         updatedSubmission.tenant1SignatureCompleted && 
-                         (!updatedSubmission.tenant2Name || updatedSubmission.tenant2SignatureCompleted);
-
-    if (isNowComplete && !updatedSubmission.emailSent) {
-      try {
-        const emailData = {
-          ...updatedSubmission,
-          submissionId: updatedSubmission.id,
-          formStatus: 'COMPLETE_ALL_SIGNATURES'
-        };
-
-        const { sendDynamicFormEmail } = await import('./server/utils/dynamicEmailService.js');
-        const emailResult = await sendDynamicFormEmail('form-k', emailData);
-
-        if (emailResult?.success) {
-          // Update email sent status
-          await db.formKSubmission.update({
-            where: { id: submissionId },
-            data: { emailSent: true }
-          });
-
-          logger.info('Form K completion notification sent after final signature', {
-            submissionId,
-            unitNumber: updatedSubmission.unitNumber,
-            pdfAttached: emailResult.pdfAttached
-          });
-        } else {
-          logger.warn('Form K completion notification email returned unsuccessful', {
-            submissionId,
-            unitNumber: updatedSubmission.unitNumber,
-            error: emailResult?.error || 'unknown'
-          });
-        }
-      } catch (emailError) {
-        logger.error('Failed to send Form K completion notification', emailError);
-      }
-    }
-
-    res.json({
-      success: true,
-      message: 'Signature submitted successfully',
-      formComplete: isNowComplete
-    });
-
-  } catch (error) {
-    logger.error('Error processing tenant signature', error);
     res.status(500).json({ error: 'Internal server error' });
   }
 });
@@ -3330,6 +2788,55 @@ app.get('/api/form-configurations/:id', async (req, res) => {
     res.json(formConfig);
   } catch (error) {
     logger.error('Error fetching form configuration:', error);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// Permanently delete every stored submission for a form (admin only via apiGate)
+const unlinkQuietly = (...parts) => {
+  try { fs.unlinkSync(path.join(__dirname, ...parts)); } catch { /* already gone */ }
+};
+const parseJsonArray = (value) => {
+  try { const parsed = JSON.parse(value); return Array.isArray(parsed) ? parsed : []; } catch { return []; }
+};
+const clearableForms = {
+  'ev-survey': (db) => db.evSurveyResponse.deleteMany({}),
+  'scooter-registration': (db) => db.scooterRegistration.deleteMany({}),
+  'ac-inquiry': (db) => db.aCInquiry.deleteMany({}),
+  'emergency-contact': (db) => db.emergencyContact.deleteMany({}),
+  'resident-info': (db) => db.residentInfo.deleteMany({}),
+  'form-k': (db) => db.formKSubmission.deleteMany({}),
+  'pet-registration': async (db) => {
+    const rows = await db.petRegistration.findMany({ select: { photos: true } });
+    const result = await db.petRegistration.deleteMany({});
+    rows.forEach(r => parseJsonArray(r.photos).forEach(f => unlinkQuietly('public', 'uploads', path.basename(String(f)))));
+    return result;
+  },
+  'incident-report': async (db) => {
+    const rows = await db.incidentReport.findMany({ select: { evidenceFiles: true } });
+    const result = await db.incidentReport.deleteMany({}); // notes + status history cascade
+    rows.forEach(r => parseJsonArray(r.evidenceFiles).forEach(f => unlinkQuietly('public', 'uploads', 'incidents', path.basename(String(f)))));
+    return result;
+  },
+  'storage-locker-application': async (db) => {
+    const result = await db.storageLockerApplication.deleteMany({});
+    await db.storageLocker.updateMany({ where: { status: { not: 'AVAILABLE' } }, data: { status: 'AVAILABLE' } });
+    return result;
+  },
+};
+
+app.delete('/api/admin/form-submissions/:formName', async (req, res) => {
+  try {
+    const { formName } = req.params;
+    const clear = Object.hasOwn(clearableForms, formName) ? clearableForms[formName] : null;
+    if (!clear) return res.status(404).json({ error: 'This form does not store submissions' });
+
+    const db = await getPrisma();
+    const { count } = await clear(db);
+    logger.info('Form submissions cleared', { formName, count, admin: req.admin?.email });
+    res.json({ success: true, deletedCount: count });
+  } catch (error) {
+    logger.error('Error clearing form submissions', error);
     res.status(500).json({ error: 'Internal server error' });
   }
 });

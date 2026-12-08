@@ -62,26 +62,8 @@ export const EvSurvey = lazy(() =>
   }))
 );
 
-export const ACInquiry = lazy(() => 
-  import('@/pages/information/ACInquiry').then(module => ({
-    default: module.default
-  }))
-);
-
 export const StorageLockerSignup = lazy(() =>
   import('@/pages/information/StorageLockerSignup').then(module => ({
-    default: module.default
-  }))
-);
-
-export const FormK = lazy(() => 
-  import('@/pages/information/FormK').then(module => ({
-    default: module.default
-  }))
-);
-
-export const TenantSignature = lazy(() => 
-  import('@/pages/TenantSignature').then(module => ({
     default: module.default
   }))
 );

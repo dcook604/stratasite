@@ -20,10 +20,8 @@ const formsItems = [
   { name: 'Emergency Contact', path: '/emergency-contact' },
   { name: 'Resident Information', path: '/resident-info' },
   { name: 'EV Charging Survey', path: '/ev-survey' },
-  { name: 'AC Inquiry', path: '/ac-inquiry' },
   { name: 'Storage Locker Signup', path: '/storage-locker-signup' },
   { name: 'Pet Registration', path: '/pet-registration' },
-  { name: 'Form K', path: '/form-k' },
 ];
 
 const Navbar = () => {
@@ -183,14 +181,14 @@ const Navbar = () => {
             {adminUser ? (
               <Link
                 to="/admin/dashboard"
-                className="bg-primary-container text-on-primary px-5 py-2 rounded-full text-label-md hover:brightness-110 transition-all"
+                className="max-[359px]:hidden bg-primary-container text-on-primary px-5 py-2 rounded-full text-label-md hover:brightness-110 transition-all"
               >
                 Dashboard
               </Link>
             ) : (
               <Link
                 to="/admin/login"
-                className="bg-primary-container text-on-primary px-5 py-2 rounded-full text-label-md hover:brightness-110 transition-all"
+                className="max-[359px]:hidden bg-primary-container text-on-primary px-5 py-2 rounded-full text-label-md hover:brightness-110 transition-all"
               >
                 Admin Login
               </Link>
