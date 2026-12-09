@@ -1,5 +1,6 @@
 import express from 'express';
 import cors from 'cors';
+import helmet from 'helmet';
 import bcrypt from 'bcryptjs';
 import { getPrisma as getPrismaClient } from './server/utils/prisma.js';
 import path from 'path';
@@ -301,6 +302,34 @@ const requireAdmin = (req, res, next) => {
   next();
 };
 
+// Minimal in-memory fixed-window rate limiter keyed by client IP. Suitable for a
+// single server instance (req.ip honours 'trust proxy').
+function createRateLimiter({ windowMs, max, message }) {
+  const hits = new Map();
+  setInterval(() => {
+    const now = Date.now();
+    for (const [k, v] of hits) if (now - v.first > windowMs) hits.delete(k);
+  }, windowMs).unref();
+  return (req, res, next) => {
+    const key = req.ip || 'unknown';
+    const now = Date.now();
+    const rec = hits.get(key);
+    if (!rec || now - rec.first > windowMs) {
+      hits.set(key, { count: 1, first: now });
+      return next();
+    }
+    rec.count += 1;
+    if (rec.count > max) {
+      res.setHeader('Retry-After', Math.ceil((rec.first + windowMs - now) / 1000));
+      return res.status(429).json({ error: message });
+    }
+    next();
+  };
+}
+
+// Pinned public base URL used in emails (never derived from request headers).
+const SITE_URL = (process.env.SITE_URL || 'https://www.spectrum4.ca').replace(/\/+$/, '');
+
 // Simple in-memory login rate limiter (per IP + email). Suitable for a single
 // server instance; the window resets on success or after LOGIN_WINDOW_MS.
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
@@ -465,9 +494,45 @@ const errorHandler = (err, req, res, next) => {
 };
 
 // Middleware
-app.use(cors());
-app.use(express.json());
+// Security headers (CSP, HSTS, nosniff, frame-ancestors, referrer policy, ...).
+app.use(helmet({
+  contentSecurityPolicy: {
+    useDefaults: true,
+    directives: {
+      'script-src': ["'self'", "'unsafe-inline'", 'https://www.googletagmanager.com', 'https://challenges.cloudflare.com'],
+      'style-src': ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+      'font-src': ["'self'", 'data:', 'https://fonts.gstatic.com'],
+      'img-src': ["'self'", 'data:', 'blob:', 'https:'],
+      'media-src': ["'self'", 'blob:'],
+      'connect-src': ["'self'", 'https://www.google-analytics.com', 'https://*.google-analytics.com', 'https://www.googletagmanager.com', 'https://challenges.cloudflare.com', 'https://unpkg.com'],
+      'frame-src': ["'self'", 'https://challenges.cloudflare.com'],
+      'worker-src': ["'self'", 'blob:', 'https://unpkg.com'],
+      'object-src': ["'none'"],
+      'frame-ancestors': ["'self'"],
+      'upgrade-insecure-requests': null,
+    },
+  },
+  crossOriginEmbedderPolicy: false,
+  crossOriginResourcePolicy: { policy: 'same-site' },
+}));
+app.disable('x-powered-by');
+
+// CORS: the SPA is served from the same origin, so cross-origin access is only
+// allowed for origins listed in CORS_ORIGINS (comma separated). No credentials.
+const allowedOrigins = (process.env.CORS_ORIGINS || '').split(',').map(o => o.trim()).filter(Boolean);
+app.use(cors({ origin: allowedOrigins.length ? allowedOrigins : false }));
+app.use(express.json({ limit: '1mb' }));
 app.use(cookieParser());
+
+// General per-IP rate limit on the whole API, with a stricter one for write
+// endpoints that are reachable without authentication.
+app.use('/api', createRateLimiter({ windowMs: 60 * 1000, max: 300, message: 'Too many requests. Please slow down.' }));
+const publicWriteLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 20, message: 'Too many submissions. Please try again later.' });
+app.use('/api', (req, res, next) => (
+  req.method !== 'GET' && isPublicApiRoute(req) ? publicWriteLimiter(req, res, next) : next()
+));
+const lookupLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 30, message: 'Too many lookups. Please try again later.' });
+app.use('/api/incident-status', lookupLimiter);
 
 // Enforce authentication across the API before any route handler runs.
 app.use('/api', apiGate);
@@ -478,17 +543,20 @@ app.use('/api', apiGate);
 // Middleware to generate authorId if it doesn't exist
 app.use((req, res, next) => {
   if (!req.cookies.authorId) {
-    const authorId = `anon_${Date.now()}_${Math.random().toString(36).substring(2, 10)}`;
+    const authorId = `anon_${crypto.randomBytes(12).toString('hex')}`;
     res.cookie('authorId', authorId, { 
       maxAge: 365 * 24 * 60 * 60 * 1000, // 1 year
       httpOnly: true,
-      sameSite: 'lax'
+      sameSite: 'lax',
+      secure: process.env.NODE_ENV === 'production'
     });
     req.cookies.authorId = authorId; // Make it available immediately
   }
   next();
 });
 
+// Incident evidence contains sensitive resident material: admin session required.
+app.use('/uploads/incidents', requireAdmin, express.static(path.join(__dirname, 'public', 'uploads', 'incidents')));
 // Serve uploaded files statically from the 'public' directory
 app.use('/uploads', express.static(path.join(__dirname, 'public', 'uploads')));
 // Serve persistent uploaded files from data directory
@@ -576,9 +644,14 @@ app.post('/api/admin/form-k/cleanup', async (req, res) => {
 });
 
 // API Routes
-app.post('/api/auth/login', loginRateLimit, async (req, res) => {
+const loginIpLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 30, message: 'Too many login attempts. Please try again in a few minutes.' });
+const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', 12);
+app.post('/api/auth/login', loginIpLimiter, loginRateLimit, async (req, res) => {
   try {
-    const { email, password } = req.body;
+    const { email, password } = req.body || {};
+    if (typeof email !== 'string' || typeof password !== 'string') {
+      return res.status(400).json({ error: 'Email and password are required' });
+    }
     logger.debug('Login attempt', { email });
 
     const db = await getPrisma();
@@ -587,6 +660,7 @@ app.post('/api/auth/login', loginRateLimit, async (req, res) => {
     });
 
     if (!admin) {
+      await bcrypt.compare(password, DUMMY_HASH); // equalise timing with the real-user path
       logger.warn('Login failed - user not found', { email });
       return res.status(401).json({ error: 'Invalid credentials' });
     }
@@ -892,7 +966,8 @@ app.get('/api/documents/:id/download', async (req, res) => {
     }
     
     // Set appropriate headers for download
-    res.setHeader('Content-Disposition', `attachment; filename="${document.fileName}"`);
+    const safeName = String(document.fileName).replace(/[^\w.\- ]/g, '_');
+    res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
     res.setHeader('Content-Type', 'application/octet-stream');
     
     // Stream the file
@@ -1202,8 +1277,8 @@ app.put('/api/admin/users/:id/reset-password', async (req, res) => {
 // POST /api/admin/forgot-password - request a password reset email
 app.post('/api/admin/forgot-password', async (req, res) => {
   try {
-    const { email } = req.body;
-    if (!email) {
+    const { email } = req.body || {};
+    if (!email || typeof email !== 'string') {
       return res.status(400).json({ error: 'Email is required' });
     }
 
@@ -1218,17 +1293,18 @@ app.post('/api/admin/forgot-password', async (req, res) => {
     // Generate a secure random token and store it in the database
     const { randomBytes } = await import('crypto');
     const token = randomBytes(32).toString('hex');
+    // Only a SHA-256 hash of the token is stored, so a DB leak can't be used to reset passwords.
+    const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
     const expiry = new Date(Date.now() + 60 * 60 * 1000); // 1 hour from now
 
     await db.adminUser.update({
       where: { id: admin.id },
-      data: { passwordResetToken: token, passwordResetExpiry: expiry },
+      data: { passwordResetToken: tokenHash, passwordResetExpiry: expiry },
     });
 
     // Build reset link - use X-Forwarded-Proto when behind a reverse proxy (Coolify/nginx)
-    const protocol = req.get('x-forwarded-proto') || req.protocol;
-    const baseUrl = `${protocol}://${req.get('x-forwarded-host') || req.get('host')}`;
-    const resetLink = `${baseUrl}/admin/reset-password?token=${token}`;
+    // Use the pinned SITE_URL, not the Host header (prevents password-reset poisoning).
+    const resetLink = `${SITE_URL}/admin/reset-password?token=${token}`;
 
     // Send reset email
     const siteName = process.env.SMTP_FROM_NAME || 'Admin';
@@ -1257,14 +1333,14 @@ app.post('/api/admin/forgot-password', async (req, res) => {
 // POST /api/admin/reset-password-with-token - complete the reset using the token
 app.post('/api/admin/reset-password-with-token', async (req, res) => {
   try {
-    const { token, newPassword } = req.body;
-    if (!token || !newPassword) {
+    const { token, newPassword } = req.body || {};
+    if (typeof token !== 'string' || typeof newPassword !== 'string' || !token || !newPassword) {
       return res.status(400).json({ error: 'Token and new password are required' });
     }
 
     const db = await getPrisma();
     const admin = await db.adminUser.findFirst({
-      where: { passwordResetToken: token },
+      where: { passwordResetToken: crypto.createHash('sha256').update(token).digest('hex') },
     });
 
     if (!admin || !admin.passwordResetExpiry) {
@@ -3294,7 +3370,7 @@ app.post('/api/incident-report', (req, res) => {
         <p style="margin:0 0 12px;font-size:13px;color:#1e40af;line-height:1.5;">
           You can check the current status of your report at any time using your reference number and email address.
         </p>
-        <a href="https://www.spectrum4.ca/incident-status?ref=${incidentId}&amp;email=${encodeURIComponent(reporterEmail)}"
+        <a href="${SITE_URL}/incident-status?ref=${incidentId}&amp;email=${encodeURIComponent(reporterEmail)}"
            style="display:inline-block;background:#1d4ed8;color:#ffffff;font-size:13px;font-weight:600;text-decoration:none;padding:8px 18px;border-radius:5px;">
           Check Report Status →
         </a>
@@ -3604,9 +3680,9 @@ app.get('/api/incident-status/:incidentId', async (req, res) => {
   try {
     const db = await getPrisma();
     const { incidentId } = req.params;
-    const { email } = req.query;
+    const email = req.query.email;
 
-    if (!email) {
+    if (!email || typeof email !== 'string') {
       return res.status(400).json({ error: 'email query parameter is required.' });
     }
 
